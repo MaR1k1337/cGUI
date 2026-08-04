@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\cGUI.Animations\cGUI.Animations.csproj" />
     <ProjectReference Include="..\cGUI.Assert\cGUI.Assert.csproj" />
@@ -20,6 +20,7 @@
     <ProjectReference Include="..\cGUI.Visual.Abstraction\cGUI.Visual.Abstraction.csproj" />
     <ProjectReference Include="..\cGUI.Visual\cGUI.Visual.csproj" />
   </ItemGroup>
+
 	<Target Name="PostBuild" AfterTargets="PostBuildEvent">
 		<ItemGroup>
 			<ProjectReferenceAssemblies Include="%(ProjectReference.Filename).dll" />

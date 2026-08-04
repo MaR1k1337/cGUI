@@ -7,6 +7,7 @@ using cGUI.Event.Abstraction;
 using cGUI.Events.Models.Layout;
 using cGUI.Events.Models.Render;
 using cGUI.Layout.Abstraction;
+using cGUI.Math;
 using cGUI.Render.Abstraction;
 using cGUI.Unity.Render.Abstraction;
 using cGUI.Unity.Render.Contexts;
@@ -52,26 +53,7 @@ public class SimpleElement : BaseElement, IEventHandler<PreRenderEvent>
     protected void BuildMesh(GUIColor[] colors)
     {
         var meshData = new UnityMeshData(GUIGlobals.GlobalMaterial!);
-        GUIRectangle drawBounds = Bounds;
-
-        var parent = Parent;
-        while (parent != null)
-        {
-            if (parent is IScrollable scrollable && scrollable.SupportsScroll)
-            {
-                var parentBounds = parent.Bounds;
-                float x1 = System.Math.Max(drawBounds.X, parentBounds.X);
-                float y1 = System.Math.Max(drawBounds.Y, parentBounds.Y);
-                float x2 = System.Math.Min(drawBounds.X + drawBounds.Width, parentBounds.X + parentBounds.Width);
-                float y2 = System.Math.Min(drawBounds.Y + drawBounds.Height, parentBounds.Y + parentBounds.Height);
-                
-                float w = System.Math.Max(0f, x2 - x1);
-                float h = System.Math.Max(0f, y2 - y1);
-                
-                drawBounds = new GUIRectangle(x1, y1, w, h);
-            }
-            parent = parent.Parent;
-        }
+        GUIRectangle drawBounds = ClippingUtility.GetClippedBounds(this, Bounds);
 
         if (drawBounds.Width > 0 && drawBounds.Height > 0)
         {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using cGUI.Abstraction.Interfaces;
 using cGUI.Abstraction.Structs;
 using cGUI.Assert;
@@ -7,13 +8,12 @@ using cGUI.Event.Abstraction;
 using cGUI.Events.Models.Layout;
 using cGUI.Events.Models.Render;
 using cGUI.Layout.Abstraction;
+using cGUI.Math;
 using cGUI.Render.Abstraction;
 using cGUI.Unity.Render.Abstraction;
 using cGUI.Unity.Render.Contexts;
 using cGUI.Unity.Render.Extensions;
 using cGUI.Visual;
-using System.Collections.Generic;
-using UnityEngine;
 
 namespace cGUI.Elements.BaseElements;
 
@@ -60,7 +60,7 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
 
     public void ConstrainScroll()
     {
-        ScrollY = Mathf.Clamp(ScrollY, 0f, MaxScroll);
+        ScrollY = GUIMath.Clamp(ScrollY, 0f, MaxScroll);
     }
 
     public bool IsElementClipped(VisualElement element)
@@ -144,8 +144,8 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
             float viewportHeight = Bounds.Height - PaddingTop - PaddingBottom;
             float viewTop = Bounds.Y + Bounds.Height - PaddingTop;
             float contentHeight = hasChildren ? (viewTop - minY + 40f) : 0f;
-            MaxScroll = Mathf.Max(0f, contentHeight - viewportHeight);
-            ScrollY = Mathf.Clamp(ScrollY, 0f, MaxScroll);
+            MaxScroll = GUIMath.Max(0f, contentHeight - viewportHeight);
+            ScrollY = GUIMath.Clamp(ScrollY, 0f, MaxScroll);
 
             if (ScrollY > 0f)
             {
@@ -170,26 +170,7 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
     {
         m_Context.Clear();
         var meshData = new UnityMeshData(GUIGlobals.GlobalMaterial!);
-        GUIRectangle drawBounds = Bounds;
-        
-        var parent = Parent;
-        while (parent != null)
-        {
-            if (parent is IScrollable scrollable && scrollable.SupportsScroll)
-            {
-                var parentBounds = parent.Bounds;
-                float x1 = Mathf.Max(drawBounds.X, parentBounds.X);
-                float y1 = Mathf.Max(drawBounds.Y, parentBounds.Y);
-                float x2 = Mathf.Min(drawBounds.X + drawBounds.Width, parentBounds.X + parentBounds.Width);
-                float y2 = Mathf.Min(drawBounds.Y + drawBounds.Height, parentBounds.Y + parentBounds.Height);
-                
-                float w = Mathf.Max(0f, x2 - x1);
-                float h = Mathf.Max(0f, y2 - y1);
-                
-                drawBounds = new GUIRectangle(x1, y1, w, h);
-            }
-            parent = parent.Parent;
-        }
+        GUIRectangle drawBounds = ClippingUtility.GetClippedBounds(this, Bounds);
 
         if (drawBounds.Width > 0 && drawBounds.Height > 0)
         {
