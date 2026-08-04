@@ -33,6 +33,25 @@ public class SimpleElement : BaseElement, IEventHandler<PreRenderEvent>
         m_Node = new LayoutNode(this, options.DesiredRect, options.LayoutOptions);
     }
 
+    public LayoutNode Node
+    {
+        get => m_Node;
+        set => m_Node = value;
+    }
+
+    public void ClearContext()
+    {
+        m_Context.Clear();
+    }
+
+    public void SetColor(GUIColor color)
+    {
+        m_Color[0] = color;
+        m_Color[1] = color;
+        m_Color[2] = color;
+        m_Color[3] = color;
+    }
+
     public override void OnRender(RenderEvent reason)
     {
         reason.Render.PushMesh(m_Context);
