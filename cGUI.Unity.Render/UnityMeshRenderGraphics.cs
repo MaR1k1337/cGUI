@@ -1,4 +1,4 @@
-﻿using cGUI.Abstraction.Structs;
+using cGUI.Abstraction.Structs;
 using cGUI.Render.Abstraction;
 using cGUI.Unity.Render.Abstraction;
 using System.Linq;
@@ -43,10 +43,12 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
         m_Mesh.SetVertexBufferData(ctx.Vertices, 0, 0, ctx.VerticiesCount, 0, MESH_UPDATE_FLAGS);
         m_Mesh.SetIndexBufferData(ctx.Indicies, 0, 0, ctx.IndiciesCount, MESH_UPDATE_FLAGS);
 
-        var descriptors = new NativeArray<SubMeshDescriptor>(ctx.MeshesCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-        for (int i = 0; i < ctx.MeshesCount; i++)
+        var meshes = ctx.Meshes;
+        int count = ctx.MeshesCount;
+        var descriptors = new NativeArray<SubMeshDescriptor>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+        for (int i = 0; i < count; i++)
         {
-            UnityMeshData data = ctx.Meshes.ElementAt(i);
+            UnityMeshData data = meshes[i];
 
             descriptors[i] = new SubMeshDescriptor()
             {
@@ -59,12 +61,13 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
             };
         }
         m_Mesh.SetSubMeshes(descriptors, MESH_UPDATE_FLAGS);
+        descriptors.Dispose();
 
         m_Mesh.UploadMeshData(false);
 
-        for (int i = 0; i < ctx.MeshesCount; i++)
+        for (int i = 0; i < count; i++)
         {
-            UnityMeshData data = ctx.Meshes.ElementAt(i);
+            UnityMeshData data = meshes[i];
             m_Buffer.DrawMesh(m_Mesh, Matrix4x4.TRS(Vector3.zero, data.Rotation, Vector3.one), data.Material, i, -1, data.MaterialProperties);
         }
     }
