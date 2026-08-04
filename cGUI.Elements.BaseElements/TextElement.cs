@@ -43,6 +43,17 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
         SetText(initialText);
     }
 
+    public LayoutNode Node
+    {
+        get => m_Node;
+        set => m_Node = value;
+    }
+
+    public void ClearContext()
+    {
+        m_Context.Clear();
+    }
+
     /// <summary>
     /// Sets text from string.
     /// </summary>
@@ -134,6 +145,74 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
         }
 
         m_TextLength = digits;
+    }
+
+    /// <summary>
+    /// Formats prefix + int + suffix into text buffer without heap allocations (Zero-GC).
+    /// </summary>
+    public void SetText(string? prefix, int value, string? suffix)
+    {
+        int pLen = string.IsNullOrEmpty(prefix) ? 0 : prefix.Length;
+        int sLen = string.IsNullOrEmpty(suffix) ? 0 : suffix.Length;
+
+        bool isNegative = value < 0;
+        long val = isNegative ? -(long)value : value;
+        int digits = (val == 0) ? 1 : 0;
+        long temp = val;
+        while (temp > 0)
+        {
+            digits++;
+            temp /= 10;
+        }
+        if (isNegative) digits++;
+
+        int totalLen = pLen + digits + sLen;
+        if (totalLen > m_TextBuffer.Length)
+        {
+            Array.Resize(ref m_TextBuffer, totalLen + 64);
+        }
+
+        if (pLen > 0) prefix!.CopyTo(0, m_TextBuffer, 0, pLen);
+
+        int numStart = pLen;
+        if (val == 0)
+        {
+            m_TextBuffer[numStart] = '0';
+        }
+        else
+        {
+            int idx = numStart + digits - 1;
+            while (val > 0)
+            {
+                m_TextBuffer[idx--] = (char)('0' + (val % 10));
+                val /= 10;
+            }
+            if (isNegative) m_TextBuffer[numStart] = '-';
+        }
+
+        if (sLen > 0) suffix!.CopyTo(0, m_TextBuffer, numStart + digits, sLen);
+
+        m_TextLength = totalLen;
+    }
+
+    /// <summary>
+    /// Combines prefix and string value into text buffer without heap allocations (Zero-GC).
+    /// </summary>
+    public void SetText(string? prefix, string? value)
+    {
+        int pLen = string.IsNullOrEmpty(prefix) ? 0 : prefix.Length;
+        int vLen = string.IsNullOrEmpty(value) ? 0 : value.Length;
+        int totalLen = pLen + vLen;
+
+        if (totalLen > m_TextBuffer.Length)
+        {
+            Array.Resize(ref m_TextBuffer, totalLen + 64);
+        }
+
+        if (pLen > 0) prefix!.CopyTo(0, m_TextBuffer, 0, pLen);
+        if (vLen > 0) value!.CopyTo(0, m_TextBuffer, pLen, vLen);
+
+        m_TextLength = totalLen;
     }
 
     public override void OnRender(RenderEvent reason)
