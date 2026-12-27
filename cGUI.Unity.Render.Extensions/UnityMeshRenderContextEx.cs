@@ -108,5 +108,15 @@ public static class UnityMeshRenderContextEx
 
             ctx.AddQuad(v1, v2, v3, v4, ref meshData);
         }
+
+        public void AddQuadWithUVs(in GUIRectangle rect, in GUIVector2 uvBL, in GUIVector2 uvBR, in GUIVector2 uvTR, in GUIVector2 uvTL, in GUIColor color, ref UnityMeshData meshData)
+        {
+            var v1 = new Vertex(new(rect.X, rect.Y), color, uvBL);
+            var v2 = new Vertex(new(rect.X + rect.Width, rect.Y), color, uvBR);
+            var v3 = new Vertex(new(rect.X + rect.Width, rect.Y + rect.Height), color, uvTR);
+            var v4 = new Vertex(new(rect.X, rect.Y + rect.Height), color, uvTL);
+
+            ctx.AddQuad(v1, v2, v3, v4, ref meshData);
+        }
     }
 }

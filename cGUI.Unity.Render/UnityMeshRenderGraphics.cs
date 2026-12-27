@@ -17,8 +17,20 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
         new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 1)
     ];
 
+    private struct CachedDrawCall
+    {
+        public Material Material;
+        public MaterialPropertyBlock? MaterialProperties;
+        public Quaternion Rotation;
+        public GUIRectangle? MaskRect;
+        public int SubMeshIndex;
+    }
+
+    private static readonly int s_GuiZTestModeId = Shader.PropertyToID("unity_GUIZTestMode");
+
     private readonly CommandBuffer m_Buffer = new() { name = nameof(UnityMeshRenderGraphics) };
     private readonly List<SubMeshDescriptor> m_SubMeshDescriptors = new(16);
+    private readonly List<CachedDrawCall> m_CachedDraws = new(16);
 
     private Mesh? m_Mesh;
     private int m_VertexCapacity;
@@ -27,6 +39,8 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
     private GUIRectangle m_LastViewportRect;
     private Matrix4x4 m_CachedOrtho;
     private bool m_HasCachedOrtho;
+
+    public bool HasCachedMesh => m_Mesh != null && m_CachedDraws.Count > 0;
 
     public void Process(IMeshRenderContext<UnityMeshData> ctx)
     {
@@ -40,7 +54,10 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
         int idxCount = ctx.IndiciesCount;
         int count = ctx.MeshesCount;
         if (count == 0 || vtxCount == 0 || idxCount == 0)
+        {
+            m_CachedDraws.Clear();
             return;
+        }
 
         if (m_Mesh == null)
         {
@@ -71,6 +88,7 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
 
         var meshes = ctx.Meshes;
         m_SubMeshDescriptors.Clear();
+        m_CachedDraws.Clear();
         for (int i = 0; i < count; i++)
         {
             UnityMeshData data = meshes[i];
@@ -84,17 +102,42 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
                 indexStart = data.IndiciesOffset,
                 indexCount = data.IndicesCount
             });
+
+            m_CachedDraws.Add(new CachedDrawCall
+            {
+                Material = data.Material,
+                MaterialProperties = data.MaterialProperties,
+                Rotation = data.Rotation,
+                MaskRect = data.MaskRect,
+                SubMeshIndex = i
+            });
         }
 
         m_Mesh.SetSubMeshes(m_SubMeshDescriptors, 0, count, MESH_UPDATE_FLAGS);
         m_Mesh.UploadMeshData(false);
 
+        RecordDrawCommands();
+    }
+
+    public void Replay()
+    {
+        if (m_Mesh == null || m_CachedDraws.Count == 0)
+            return;
+
+        RecordDrawCommands();
+    }
+
+    private void RecordDrawCommands()
+    {
+        m_Buffer.SetGlobalInt(s_GuiZTestModeId, (int)CompareFunction.Always);
+
         bool scissorActive = false;
         GUIRectangle activeScissor = default;
 
+        int count = m_CachedDraws.Count;
         for (int i = 0; i < count; i++)
         {
-            UnityMeshData data = meshes[i];
+            CachedDrawCall data = m_CachedDraws[i];
 
             if (data.MaskRect.HasValue)
             {
@@ -116,7 +159,7 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
                 ? Matrix4x4.identity
                 : Matrix4x4.TRS(Vector3.zero, data.Rotation, Vector3.one);
 
-            m_Buffer.DrawMesh(m_Mesh, matrix, data.Material, i, -1, data.MaterialProperties);
+            m_Buffer.DrawMesh(m_Mesh!, matrix, data.Material, data.SubMeshIndex, -1, data.MaterialProperties);
         }
 
         if (scissorActive)
@@ -149,6 +192,7 @@ public sealed class UnityMeshRenderGraphics : IRenderGraphics<IMeshRenderContext
             m_Mesh = null;
         }
 
+        m_CachedDraws.Clear();
         m_VertexCapacity = 0;
         m_IndexCapacity = 0;
         m_Buffer.Release();

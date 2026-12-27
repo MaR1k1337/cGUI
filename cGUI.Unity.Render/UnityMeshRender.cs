@@ -104,6 +104,16 @@ public sealed class UnityMeshRender(IRenderGraphics<IMeshRenderContext<UnityMesh
         m_HasCustomOrder = false;
     }
 
+    public void ReplayBuffer()
+    {
+        if (m_RenderGraphics is UnityMeshRenderGraphics unityGraphics && unityGraphics.HasCachedMesh)
+        {
+            m_RenderGraphics.SetViewProjection(new(0, 0, Screen.width, Screen.height));
+            unityGraphics.Replay();
+            m_RenderGraphics.ExecuteBuffer();
+        }
+    }
+
     public void Dispose()
     {
         m_RenderGraphics.Dispose();
