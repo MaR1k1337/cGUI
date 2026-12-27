@@ -23,10 +23,16 @@ public class ClickableElement : HoverableElement, IEventHandler<MouseKeyDownEven
 
     bool IEventHandler<PreRenderEvent>.Handle(PreRenderEvent reason)
     {
+        float prevHover = m_HoverTween.Progress;
+        float prevPress = m_PressTween.Progress;
         m_HoverTween.Update(m_IsHovered, reason.DeltaTime);
         m_PressTween.Update(m_IsPressed, reason.DeltaTime);
-        ComputeColors();
-        BuildMesh(m_ColorBuffer);
+        bool colorsChanged = m_IsMeshDirty || m_HoverTween.Progress != prevHover || m_PressTween.Progress != prevPress;
+
+        if (colorsChanged)
+            ComputeColors();
+
+        BuildMeshIfDirty(m_ColorBuffer, colorsChanged);
         return IsActive;
     }
 

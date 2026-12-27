@@ -40,11 +40,21 @@ public class ToggleElement : ClickableElement, IEventHandler<PreRenderEvent>
 
     bool IEventHandler<PreRenderEvent>.Handle(PreRenderEvent reason)
     {
+        float prevHover = m_HoverTween.Progress;
+        float prevPress = m_PressTween.Progress;
+        float prevToggle = m_ToggleTween.Progress;
         m_HoverTween.Update(m_IsHovered, reason.DeltaTime);
         m_PressTween.Update(m_IsPressed, reason.DeltaTime);
         m_ToggleTween.Update(m_IsOn, reason.DeltaTime);
-        ComputeColors();
-        BuildMesh(m_ColorBuffer);
+        bool colorsChanged = m_IsMeshDirty ||
+            m_HoverTween.Progress != prevHover ||
+            m_PressTween.Progress != prevPress ||
+            m_ToggleTween.Progress != prevToggle;
+
+        if (colorsChanged)
+            ComputeColors();
+
+        BuildMeshIfDirty(m_ColorBuffer, colorsChanged);
         return IsActive;
     }
 

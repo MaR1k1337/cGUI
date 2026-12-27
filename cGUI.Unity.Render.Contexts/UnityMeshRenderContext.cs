@@ -4,19 +4,28 @@ using System.Collections.Generic;
 
 namespace cGUI.Unity.Render.Contexts;
 
-public readonly struct UnityMeshRenderContext() : IMeshRenderContext<UnityMeshData>
+public sealed class UnityMeshRenderContext : IMeshRenderContext<UnityMeshData>
 {
-    private readonly List<UnityMeshData> m_Meshes = new(4);
-    private readonly List<Vertex> m_Vertices = new(12);
-    private readonly List<int> m_Indices = new(16);
+    private readonly List<UnityMeshData> m_Meshes;
+    private readonly List<Vertex> m_Vertices;
+    private readonly List<int> m_Indices;
+
+    public UnityMeshRenderContext() : this(4, 12, 16) { }
+
+    public UnityMeshRenderContext(int meshCapacity, int vertexCapacity, int indexCapacity)
+    {
+        m_Meshes = new List<UnityMeshData>(meshCapacity);
+        m_Vertices = new List<Vertex>(vertexCapacity);
+        m_Indices = new List<int>(indexCapacity);
+    }
 
     public List<UnityMeshData> Meshes => m_Meshes;
 
-    public readonly int MeshesCount => m_Meshes.Count;
+    public int MeshesCount => m_Meshes.Count;
 
-    public readonly int VerticiesCount => m_Vertices.Count;
+    public int VerticiesCount => m_Vertices.Count;
 
-    public readonly int IndiciesCount => m_Indices.Count;
+    public int IndiciesCount => m_Indices.Count;
 
     public List<Vertex> Vertices => m_Vertices;
 

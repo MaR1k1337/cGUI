@@ -17,8 +17,12 @@ public static class EventDispatcherExtensions
 
     public static void Spread<TEvent>(this IEventDispatcher dispatcher, IVisualElement element, TEvent reason) where TEvent : IEvent
     {
-        if (element is IEventMicroController<TEvent> microController && microController.GetEvent(reason)) dispatcher.Dispatch(element, reason);
-        else if (element is IEventsHandler eventsHandler) eventsHandler.HandleEvents(reason);
-        else dispatcher.Dispatch(element, reason);
+        if (element is IEventMicroController<TEvent> microController && !microController.GetEvent(reason))
+            return;
+
+        if (element is IEventsHandler eventsHandler)
+            eventsHandler.HandleEvents(in reason);
+        else
+            dispatcher.Dispatch(element, in reason);
     }
 }

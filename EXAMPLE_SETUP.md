@@ -50,7 +50,7 @@ The example uses **accumulated buffer rendering**. Each frame:
 5. **Render Phase**: Elements push mesh data to `UnityMeshRender` buffer
 6. **Buffer Flush**: Single `ProcessBuffer()` call accumulates and renders all at once
 
-For example, 5 elements = 1 mesh + 5 draw calls (not 5 meshes × 5 GPU submissions)
+For example, 5 elements (and hundreds of text glyphs) sharing a material = 1 mesh + 1 batched draw call!
 
 ### 4. Element Hierarchy
 

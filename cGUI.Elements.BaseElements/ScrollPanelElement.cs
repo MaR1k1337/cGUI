@@ -5,6 +5,7 @@ using cGUI.Assert;
 using cGUI.Elements.Globals;
 using cGUI.Elements.Models;
 using cGUI.Event.Abstraction;
+using cGUI.Events.Models.Input;
 using cGUI.Events.Models.Layout;
 using cGUI.Events.Models.Render;
 using cGUI.Layout.Abstraction;
@@ -14,14 +15,18 @@ using cGUI.Unity.Render.Abstraction;
 using cGUI.Unity.Render.Contexts;
 using cGUI.Unity.Render.Extensions;
 using cGUI.Visual;
+using UnityEngine;
 
 namespace cGUI.Elements.BaseElements;
 
 public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<RenderEvent>, IEventMicroController<RenderEvent>, IEventHandler<LayoutEvent>, IEventMicroController<LayoutEvent>, IEventHandler<PostLayoutEvent>, IEventHandler<PreRenderEvent>, IScrollable, IEventsHandler
 {
     private readonly GUIColor[] m_Color;
-    private readonly IMeshRenderContext<UnityMeshData> m_Context = new UnityMeshRenderContext();
+    private readonly IMeshRenderContext<UnityMeshData> m_Context = new UnityMeshRenderContext(1, 4, 6);
     private LayoutNode m_Node;
+    private bool m_IsMeshDirty = true;
+    private GUIRectangle m_LastDrawBounds;
+    private Material? m_LastMaterial;
 
     public readonly IElementLayout m_ChildLayout = new Layout.ElementLayout();
 
@@ -56,24 +61,33 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
     public void ClearContext()
     {
         m_Context.Clear();
+        m_IsMeshDirty = true;
     }
 
     public void SetColor(GUIColor color)
     {
+        if (m_Color[0].Equals(color) && m_Color[1].Equals(color) && m_Color[2].Equals(color) && m_Color[3].Equals(color))
+            return;
+
         m_Color[0] = color;
         m_Color[1] = color;
         m_Color[2] = color;
         m_Color[3] = color;
+        m_IsMeshDirty = true;
     }
 
     public void SetColor(GUIColor[] colorQuad)
     {
         if (colorQuad != null && colorQuad.Length == 4)
         {
+            if (m_Color[0].Equals(colorQuad[0]) && m_Color[1].Equals(colorQuad[1]) && m_Color[2].Equals(colorQuad[2]) && m_Color[3].Equals(colorQuad[3]))
+                return;
+
             m_Color[0] = colorQuad[0];
             m_Color[1] = colorQuad[1];
             m_Color[2] = colorQuad[2];
             m_Color[3] = colorQuad[3];
+            m_IsMeshDirty = true;
         }
     }
 
@@ -97,28 +111,41 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
 
     void IEventsHandler.HandleEvents<TEvent>(in TEvent reason)
     {
-        if (this is IEventHandler<TEvent> containerHandler) containerHandler.Handle(reason);
+        if (this is IEventMicroController<TEvent> selfMicroController && !selfMicroController.GetEvent(reason))
+            return;
 
-        for (int i = 0; i < Count; i++)
+        if (this is IEventHandler<TEvent> containerHandler)
+            containerHandler.Handle(reason);
+
+        bool shouldClip = SupportsScroll && (
+            typeof(TEvent) == typeof(PreRenderEvent) ||
+            typeof(TEvent) == typeof(RenderEvent) ||
+            typeof(TEvent) == typeof(MouseMoveEvent) ||
+            typeof(TEvent) == typeof(MouseKeyDownEvent) ||
+            typeof(TEvent) == typeof(MouseKeyUpEvent));
+
+        int count = Count;
+        for (int i = 0; i < count; i++)
         {
             var element = Find(i);
             if (element == null) continue;
-            if (element is not IEventHandler<TEvent> elementHandler) continue;
 
-            if (SupportsScroll && (reason is PreRenderEvent || reason is RenderEvent || reason is Events.Models.Input.MouseMoveEvent || reason is Events.Models.Input.MouseKeyDownEvent || reason is Events.Models.Input.MouseKeyUpEvent))
-            {
-                if (IsElementClipped(element)) continue;
-            }
+            if (shouldClip && IsElementClipped(element))
+                continue;
 
-            if (element is IEventMicroController<TEvent> microController && microController.GetEvent(reason)) elementHandler.Handle(reason);
-            else if (element is not IEventMicroController<TEvent>) elementHandler.Handle(reason);
+            if (element is IEventMicroController<TEvent> microController && !microController.GetEvent(reason))
+                continue;
+
+            if (element is IEventsHandler childContainer)
+                childContainer.HandleEvents(in reason);
+            else if (element is IEventHandler<TEvent> elementHandler)
+                elementHandler.Handle(reason);
         }
     }
 
     bool IEventHandler<RenderEvent>.Handle(RenderEvent reason)
     {
         reason.Render.PushMesh(m_Context);
-        m_Context.Clear();
         return IsActive;
     }
 
@@ -187,14 +214,22 @@ public class ScrollPanelElement : VisualContainer<VisualElement>, IEventHandler<
 
     bool IEventHandler<PreRenderEvent>.Handle(PreRenderEvent reason)
     {
-        m_Context.Clear();
-        var meshData = new UnityMeshData(GUIGlobals.GlobalMaterial!);
         GUIRectangle drawBounds = ClippingUtility.GetClippedBounds(this, Bounds);
+        Material? material = GUIGlobals.GlobalMaterial;
 
+        if (!m_IsMeshDirty && drawBounds.Equals(m_LastDrawBounds) && ReferenceEquals(material, m_LastMaterial))
+            return IsActive;
+
+        m_Context.Clear();
         if (drawBounds.Width > 0 && drawBounds.Height > 0)
         {
+            var meshData = new UnityMeshData(material!);
             m_Context.AddRect(drawBounds, m_Color[0], m_Color[1], m_Color[2], m_Color[3], ref meshData);
         }
+
+        m_LastDrawBounds = drawBounds;
+        m_LastMaterial = material;
+        m_IsMeshDirty = false;
         return IsActive;
     }
 

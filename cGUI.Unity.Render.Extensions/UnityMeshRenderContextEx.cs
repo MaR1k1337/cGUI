@@ -7,6 +7,27 @@ namespace cGUI.Unity.Render.Extensions;
 
 public static class UnityMeshRenderContextEx
 {
+    private static bool AreMaskRectsEqual(GUIRectangle? a, GUIRectangle? b)
+    {
+        if (!a.HasValue && !b.HasValue) return true;
+        if (!a.HasValue || !b.HasValue) return false;
+        return a.GetValueOrDefault().Equals(b.GetValueOrDefault());
+    }
+
+    private static bool CanBatchQuad(in UnityMeshData a, in UnityMeshData b)
+    {
+        return a.Topology == MeshTopology.Triangles &&
+               b.Topology == MeshTopology.Triangles &&
+               a.Order == b.Order &&
+               ReferenceEquals(a.Material, b.Material) &&
+               ReferenceEquals(a.MaterialProperties, b.MaterialProperties) &&
+               a.Rotation.x == b.Rotation.x &&
+               a.Rotation.y == b.Rotation.y &&
+               a.Rotation.z == b.Rotation.z &&
+               a.Rotation.w == b.Rotation.w &&
+               AreMaskRectsEqual(a.MaskRect, b.MaskRect);
+    }
+
     extension (IMeshRenderContext<UnityMeshData> ctx)
     {
         public void AddQuad(in Vertex v1, in Vertex v2, in Vertex v3, in Vertex v4, ref UnityMeshData meshData)
@@ -29,6 +50,22 @@ public static class UnityMeshRenderContextEx
             indices.Add(baseVtx + 2);
             indices.Add(baseVtx + 3);
             indices.Add(baseVtx + 0);
+
+            int meshCount = meshes.Count;
+            if (meshCount > 0)
+            {
+                var last = meshes[meshCount - 1];
+                if (CanBatchQuad(in last, in meshData) &&
+                    last.VerticesOffset + last.VerticiesCount == baseVtx &&
+                    last.IndiciesOffset + last.IndicesCount == baseIdx)
+                {
+                    last.VerticiesCount += 4;
+                    last.IndicesCount += 6;
+                    meshes[meshCount - 1] = last;
+                    meshData = last;
+                    return;
+                }
+            }
 
             meshData.VerticesOffset = baseVtx;
             meshData.IndiciesOffset = baseIdx;

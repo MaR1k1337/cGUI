@@ -48,7 +48,16 @@ public abstract class VisualContainer<TVisualElement>(string id) : VisualElement
         m_Elements.RemoveAt(index);
     }
 
-    public int FindIndex(string id) => m_Elements.FindIndex(e => e.Id == id);
+    public int FindIndex(string id)
+    {
+        for (int i = 0; i < m_Elements.Count; i++)
+        {
+            if (m_Elements[i].Id == id)
+                return i;
+        }
+
+        return -1;
+    }
 
     public TVisualElement Find(string id) => Find(FindIndex(id));
 
@@ -60,9 +69,9 @@ public abstract class VisualContainer<TVisualElement>(string id) : VisualElement
 
         var localPoint = point.ConvertToLocalPoint(Bounds);
 
-        foreach (var element in m_Elements)
+        for (int i = 0; i < m_Elements.Count; i++)
         {
-            if (!element.HitTest(localPoint, out var localHit)) continue;
+            if (!m_Elements[i].HitTest(localPoint, out var localHit)) continue;
             result = localHit;
             break;
         }
@@ -77,13 +86,22 @@ public abstract class VisualContainer<TVisualElement>(string id) : VisualElement
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void HandleEvents<TEvent>(in TEvent reason) where TEvent : IEvent
     {
-        if (this is IEventHandler<TEvent> containerHandler) containerHandler.Handle(reason);
+        if (this is IEventMicroController<TEvent> selfMicroController && !selfMicroController.GetEvent(reason))
+            return;
 
-        foreach (var element in m_Elements)
+        if (this is IEventHandler<TEvent> containerHandler)
+            containerHandler.Handle(reason);
+
+        for (int i = 0; i < m_Elements.Count; i++)
         {
-            if (element is not IEventHandler<TEvent> elementHandler) continue;
-            if (element is IEventMicroController<TEvent> microController && microController.GetEvent(reason)) elementHandler.Handle(reason);
-            else if (element is not IEventMicroController<TEvent>) elementHandler.Handle(reason);
+            var element = m_Elements[i];
+            if (element is IEventMicroController<TEvent> microController && !microController.GetEvent(reason))
+                continue;
+
+            if (element is IEventsHandler childContainer)
+                childContainer.HandleEvents(in reason);
+            else if (element is IEventHandler<TEvent> elementHandler)
+                elementHandler.Handle(reason);
         }
     }
 }

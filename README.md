@@ -24,11 +24,11 @@ By leveraging an abstract rendering context (`IMeshRenderContext`), cGUI can be 
 
 ## 🏗 Technical Deep-Dive
 
-### Boxing Prevention
-The core of cGUI's performance lies in its generic implementation. By using a generic render context and element system, the library avoids the common pitfall of "Interface Boxing"—where a struct-based element is cast to an interface and moved to the heap.
+### Boxing & Allocation Prevention
+Core per-frame loops (event spreading, scrolling visibility clipping, layout computation, color tweening, text formatting, and mesh batching) avoid boxing and closure allocations. Value-type events (`readonly struct`) and geometry structs (`Vertex`, `GUIRectangle`, `GUIColor`) are passed by `in` reference, while render contexts and element buffers are pre-allocated classes reused across frames.
 
-### Lightweight Element System
-Unlike standard Unity UI elements that are heavy `MonoBehaviour` objects, cGUI elements are designed to be lightweight. They function within a managed lifecycle that minimizes overhead while providing the flexibility to build complex, nested layouts.
+### Draw Call Batching & Dirty Caching
+Consecutive quads and text glyphs sharing the same material, rotation, material property block, scissor rect, and sort order are automatically merged into a single `SubMesh` and `DrawMesh` call. Elements track dirty state (bounds, clip rect, color/tween progress, text buffer changes) and skip rebuilding unchanged geometry, while `UnityMeshRenderGraphics` reuses persistent GPU vertex/index buffers without calling `Mesh.Clear()` every frame.
 
 ### Memory Efficiency
 * **`ref` & `in` Parameters:** Heavy vertex and element data are passed by reference to minimize stack copying.
@@ -39,10 +39,10 @@ Unlike standard Unity UI elements that are heavy `MonoBehaviour` objects, cGUI e
 | Metric | Standard UI Frameworks | **cGUI** |
 | :--- | :--- | :--- |
 | **GC Pressure** | High (Layout/Rebuild/Text) | **Zero (Stable)** |
-| **Object Model** | Class-based (Reference Types) | **Struct-based / Pre-allocated** |
-| **Backend** | Engine-Locked | **Engine-Agnostic** |
-| **Memory Locality** | Poor (Heap Scatter) | **Excellent (Contiguous)** |
-| **Boxing** | Common (Interfaces/Enums) | **Eliminated (Generics)** |
+| **Object Model** | Heavy Engine Objects (`MonoBehaviour`) | **Lightweight Pre-allocated Elements + Struct Events/Geometry** |
+| **Backend** | Engine-Locked | **Modular Core + Unity Render Backend** |
+| **Draw Calls** | Often Unbatched / Dirty Canvas Rebuilds | **Automatic Quad & Glyph Batching + Dirty Mesh Caching** |
+| **Boxing** | Common (Interfaces/Enums) | **Eliminated on Per-Frame Hot Paths** |
 
 ## 🎯 Ideal Use Cases
 

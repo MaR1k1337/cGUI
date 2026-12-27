@@ -20,8 +20,11 @@ Create `Assets/Scripts/UIManager.cs` in your Unity project:
 ```csharp
 using UnityEngine;
 using cGUI.Abstraction.Structs;
-using cGUI.Element.Models;
+using cGUI.Elements.Globals;
+using cGUI.Elements.Models;
 using cGUI.Event;
+using cGUI.Event.Abstraction;
+using cGUI.Event.Extensions;
 using cGUI.Events.Models.Input;
 using cGUI.Events.Models.Layout;
 using cGUI.Events.Models.Render;
@@ -89,7 +92,7 @@ public class UIManager : MonoBehaviour
 
         // 2. Layout pass: Compute element positions
         var layoutEvent = new LayoutEvent(m_Layout, force: true);
-        m_EventDispatcher.Dispatch(m_RootElement, layoutEvent);
+        m_EventDispatcher.Spread(m_RootElement, layoutEvent);
 
         // Perform layout computation
         var context = new LayoutContext
@@ -103,17 +106,17 @@ public class UIManager : MonoBehaviour
 
         // 3. PostLayout pass: Run post-layout calculations (e.g. nested layouts)
         var postLayoutEvent = new PostLayoutEvent(m_Layout, Time.deltaTime);
-        m_EventDispatcher.Dispatch(m_RootElement, postLayoutEvent);
+        m_EventDispatcher.Spread(m_RootElement, postLayoutEvent);
 
-        // 4. PreRender pass: Update animations/tweens and build meshes
+        // 4. PreRender pass: Update animations/tweens and rebuild dirty meshes
         var preRenderEvent = new PreRenderEvent(Time.deltaTime);
-        m_EventDispatcher.Dispatch(m_RootElement, preRenderEvent);
+        m_EventDispatcher.Spread(m_RootElement, preRenderEvent);
 
-        // 5. Render pass: Push meshes to buffer
-        var renderEvent = new RenderEvent(new UnityRenderAdapter(m_Renderer));
-        m_EventDispatcher.Dispatch(m_RootElement, renderEvent);
+        // 5. Render pass: Push meshes to buffer (Zero-GC, no adapter allocation)
+        var renderEvent = new RenderEvent(m_Renderer);
+        m_EventDispatcher.Spread(m_RootElement, renderEvent);
 
-        // 5. Flush buffer: Render all accumulated meshes
+        // 6. Flush buffer: Render all batched meshes
         m_Renderer.ProcessBuffer();
     }
 
@@ -127,7 +130,7 @@ public class UIManager : MonoBehaviour
             new GUIVector2(currentMousePos.x, currentMousePos.y),
             new GUIVector2(mouseDelta.x, mouseDelta.y)
         );
-        m_EventDispatcher.Dispatch(m_RootElement, mouseMoveEvent);
+        m_EventDispatcher.Spread(m_RootElement, mouseMoveEvent);
 
         // Mouse down
         if (Input.GetMouseButtonDown(0))
@@ -136,7 +139,7 @@ public class UIManager : MonoBehaviour
                 new GUIVector2(currentMousePos.x, currentMousePos.y),
                 0
             );
-            m_EventDispatcher.Dispatch(m_RootElement, mouseDownEvent);
+            m_EventDispatcher.Spread(m_RootElement, mouseDownEvent);
         }
 
         // Mouse up
@@ -146,7 +149,7 @@ public class UIManager : MonoBehaviour
                 new GUIVector2(currentMousePos.x, currentMousePos.y),
                 0
             );
-            m_EventDispatcher.Dispatch(m_RootElement, mouseUpEvent);
+            m_EventDispatcher.Spread(m_RootElement, mouseUpEvent);
         }
 
         m_LastMousePos = currentMousePos;
@@ -157,26 +160,6 @@ public class UIManager : MonoBehaviour
         GUIGlobals.GlobalMaterial = null;
         m_Renderer?.Dispose();
     }
-
-    /// <summary>
-    /// Adapter to pass IRender into RenderEvent
-    /// </summary>
-    private class UnityRenderAdapter : IRender<IMeshRenderContext<UnityMeshData>>
-    {
-        private readonly IRender<IMeshRenderContext<UnityMeshData>> m_Renderer;
-
-        public UnityRenderAdapter(IRender<IMeshRenderContext<UnityMeshData>> renderer) => m_Renderer = renderer;
-
-        public void PushMesh(IMeshRenderContext<UnityMeshData> ctx) => m_Renderer.PushMesh(ctx);
-        public void PushRenderGraphics(IRenderGraphics<IMeshRenderContext<UnityMeshData>> graphics) => m_Renderer.PushRenderGraphics(graphics);
-        public void ProcessBuffer() => m_Renderer.ProcessBuffer();
-        public void Dispose() => m_Renderer.Dispose();
-    }
-}
-
-public static class GUIGlobals
-{
-    public static Material GlobalMaterial { get; set; }
 }
 ```
 
@@ -219,14 +202,14 @@ Update() {
 
 ## Event Dispatch Order
 
-Each dispatcher call uses `EventDispatcher.Dispatch()` which calls registered handlers:
+Each frame uses `EventDispatcherExtensions.Spread()` which cascades through containers via `IEventsHandler.HandleEvents()`:
 
 ```csharp
-m_EventDispatcher.Dispatch(m_RootElement, layoutEvent)
+m_EventDispatcher.Spread(m_RootElement, layoutEvent)
   ↓
-m_RootElement.Handle(layoutEvent)  // IEventHandler<LayoutEvent>
-  ↓ (if container)
-foreach child: child.Handle(layoutEvent)  // Cascades via VisualContainer
+m_RootElement.HandleEvents(layoutEvent)  // Checks IEventMicroController, handles self
+  ↓ (recursively for all active children & nested containers)
+child.HandleEvents / child.Handle(layoutEvent)
 ```
 
 ## Key Points

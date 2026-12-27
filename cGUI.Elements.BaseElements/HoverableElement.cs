@@ -30,9 +30,14 @@ public class HoverableElement : SimpleElement, IEventHandler<MouseMoveEvent>, IE
 
     bool IEventHandler<PreRenderEvent>.Handle(PreRenderEvent reason)
     {
+        float prevHover = m_HoverTween.Progress;
         m_HoverTween.Update(m_IsHovered, reason.DeltaTime);
-        ComputeColors();
-        BuildMesh(m_ColorBuffer);
+        bool colorsChanged = m_IsMeshDirty || m_HoverTween.Progress != prevHover;
+
+        if (colorsChanged)
+            ComputeColors();
+
+        BuildMeshIfDirty(m_ColorBuffer, colorsChanged);
         return IsActive;
     }
 

@@ -14,19 +14,29 @@ using cGUI.Render.Abstraction;
 using cGUI.Unity.Render.Abstraction;
 using cGUI.Unity.Render.Contexts;
 using cGUI.Unity.Render.Extensions;
+using UnityEngine;
 
 namespace cGUI.Elements.BaseElements;
 
 public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
 {
-    private readonly IMeshRenderContext<UnityMeshData> m_Context = new UnityMeshRenderContext();
+    private readonly IMeshRenderContext<UnityMeshData> m_Context = new UnityMeshRenderContext(2, 64, 96);
     private LayoutNode m_Node;
     private char[] m_TextBuffer = new char[256];
     private int m_TextLength = 0;
 
+    private bool m_IsMeshDirty = true;
+    private GUIRectangle m_LastBounds;
+    private GUIRectangle m_LastDrawBounds;
+    private float m_LastFontSize;
+    private GUIColor m_LastTextColor;
+    private Material? m_LastMaterial;
+    private FontAtlas? m_LastFontAtlas;
+
     public FontAtlas FontAtlas { get; set; }
     public GUIColor TextColor { get; set; }
     public float FontSize { get; set; } = 14f;
+    public Material? Material { get; set; }
 
     public TextElement(string id, ElementOption options, FontAtlas fontAtlas, string initialText = "") : base(id)
     {
@@ -52,6 +62,7 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     public void ClearContext()
     {
         m_Context.Clear();
+        m_IsMeshDirty = true;
     }
 
     /// <summary>
@@ -61,8 +72,26 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     {
         if (string.IsNullOrEmpty(text))
         {
-            m_TextLength = 0;
+            if (m_TextLength != 0)
+            {
+                m_TextLength = 0;
+                m_IsMeshDirty = true;
+            }
             return;
+        }
+
+        if (text.Length == m_TextLength)
+        {
+            bool equal = true;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (m_TextBuffer[i] != text[i])
+                {
+                    equal = false;
+                    break;
+                }
+            }
+            if (equal) return;
         }
 
         if (text.Length > m_TextBuffer.Length)
@@ -72,6 +101,7 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
 
         text.CopyTo(0, m_TextBuffer, 0, text.Length);
         m_TextLength = text.Length;
+        m_IsMeshDirty = true;
     }
 
     /// <summary>
@@ -89,8 +119,26 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     {
         if (buffer == null || length <= 0)
         {
-            m_TextLength = 0;
+            if (m_TextLength != 0)
+            {
+                m_TextLength = 0;
+                m_IsMeshDirty = true;
+            }
             return;
+        }
+
+        if (length == m_TextLength)
+        {
+            bool equal = true;
+            for (int i = 0; i < length; i++)
+            {
+                if (m_TextBuffer[i] != buffer[startIndex + i])
+                {
+                    equal = false;
+                    break;
+                }
+            }
+            if (equal) return;
         }
 
         if (length > m_TextBuffer.Length)
@@ -100,6 +148,7 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
 
         Array.Copy(buffer, startIndex, m_TextBuffer, 0, length);
         m_TextLength = length;
+        m_IsMeshDirty = true;
     }
 
     /// <summary>
@@ -109,8 +158,10 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     {
         if (value == 0)
         {
+            if (m_TextLength == 1 && m_TextBuffer[0] == '0') return;
             m_TextBuffer[0] = '0';
             m_TextLength = 1;
+            m_IsMeshDirty = true;
             return;
         }
 
@@ -132,19 +183,28 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
             Array.Resize(ref m_TextBuffer, digits + 64);
         }
 
+        bool changed = m_TextLength != digits;
         int index = digits - 1;
         while (val > 0)
         {
-            m_TextBuffer[index--] = (char)('0' + (val % 10));
+            char c = (char)('0' + (val % 10));
+            if (m_TextBuffer[index] != c)
+            {
+                m_TextBuffer[index] = c;
+                changed = true;
+            }
+            index--;
             val /= 10;
         }
 
-        if (isNegative)
+        if (isNegative && m_TextBuffer[0] != '-')
         {
             m_TextBuffer[0] = '-';
+            changed = true;
         }
 
         m_TextLength = digits;
+        if (changed) m_IsMeshDirty = true;
     }
 
     /// <summary>
@@ -152,8 +212,8 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     /// </summary>
     public void SetText(string? prefix, int value, string? suffix)
     {
-        int pLen = string.IsNullOrEmpty(prefix) ? 0 : prefix.Length;
-        int sLen = string.IsNullOrEmpty(suffix) ? 0 : suffix.Length;
+        int pLen = prefix is { Length: > 0 } ? prefix.Length : 0;
+        int sLen = suffix is { Length: > 0 } ? suffix.Length : 0;
 
         bool isNegative = value < 0;
         long val = isNegative ? -(long)value : value;
@@ -172,27 +232,61 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
             Array.Resize(ref m_TextBuffer, totalLen + 64);
         }
 
-        if (pLen > 0) prefix!.CopyTo(0, m_TextBuffer, 0, pLen);
+        bool changed = m_TextLength != totalLen;
+
+        for (int i = 0; i < pLen; i++)
+        {
+            char c = prefix![i];
+            if (m_TextBuffer[i] != c)
+            {
+                m_TextBuffer[i] = c;
+                changed = true;
+            }
+        }
 
         int numStart = pLen;
         if (val == 0)
         {
-            m_TextBuffer[numStart] = '0';
+            if (m_TextBuffer[numStart] != '0')
+            {
+                m_TextBuffer[numStart] = '0';
+                changed = true;
+            }
         }
         else
         {
             int idx = numStart + digits - 1;
             while (val > 0)
             {
-                m_TextBuffer[idx--] = (char)('0' + (val % 10));
+                char c = (char)('0' + (val % 10));
+                if (m_TextBuffer[idx] != c)
+                {
+                    m_TextBuffer[idx] = c;
+                    changed = true;
+                }
+                idx--;
                 val /= 10;
             }
-            if (isNegative) m_TextBuffer[numStart] = '-';
+            if (isNegative && m_TextBuffer[numStart] != '-')
+            {
+                m_TextBuffer[numStart] = '-';
+                changed = true;
+            }
         }
 
-        if (sLen > 0) suffix!.CopyTo(0, m_TextBuffer, numStart + digits, sLen);
+        int suffixStart = numStart + digits;
+        for (int i = 0; i < sLen; i++)
+        {
+            char c = suffix![i];
+            if (m_TextBuffer[suffixStart + i] != c)
+            {
+                m_TextBuffer[suffixStart + i] = c;
+                changed = true;
+            }
+        }
 
         m_TextLength = totalLen;
+        if (changed) m_IsMeshDirty = true;
     }
 
     /// <summary>
@@ -200,8 +294,8 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
     /// </summary>
     public void SetText(string? prefix, string? value)
     {
-        int pLen = string.IsNullOrEmpty(prefix) ? 0 : prefix.Length;
-        int vLen = string.IsNullOrEmpty(value) ? 0 : value.Length;
+        int pLen = prefix is { Length: > 0 } ? prefix.Length : 0;
+        int vLen = value is { Length: > 0 } ? value.Length : 0;
         int totalLen = pLen + vLen;
 
         if (totalLen > m_TextBuffer.Length)
@@ -209,16 +303,33 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
             Array.Resize(ref m_TextBuffer, totalLen + 64);
         }
 
-        if (pLen > 0) prefix!.CopyTo(0, m_TextBuffer, 0, pLen);
-        if (vLen > 0) value!.CopyTo(0, m_TextBuffer, pLen, vLen);
+        bool changed = m_TextLength != totalLen;
+        for (int i = 0; i < pLen; i++)
+        {
+            char c = prefix![i];
+            if (m_TextBuffer[i] != c)
+            {
+                m_TextBuffer[i] = c;
+                changed = true;
+            }
+        }
+        for (int i = 0; i < vLen; i++)
+        {
+            char c = value![i];
+            if (m_TextBuffer[pLen + i] != c)
+            {
+                m_TextBuffer[pLen + i] = c;
+                changed = true;
+            }
+        }
 
         m_TextLength = totalLen;
+        if (changed) m_IsMeshDirty = true;
     }
 
     public override void OnRender(RenderEvent reason)
     {
         reason.Render.PushMesh(m_Context);
-        m_Context.Clear();
     }
 
     public override void OnLayout(LayoutEvent reason)
@@ -228,14 +339,33 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
 
     bool IEventHandler<PreRenderEvent>.Handle(PreRenderEvent reason)
     {
-        m_Context.Clear();
-        if (m_TextLength == 0 || FontAtlas == null) return IsActive;
-
-        var meshData = new UnityMeshData(GUIGlobals.GlobalMaterial!);
         GUIRectangle drawBounds = ClippingUtility.GetClippedBounds(this, Bounds);
+        Material? activeMaterial = Material ?? GUIGlobals.GlobalMaterial;
 
+        if (!m_IsMeshDirty &&
+            Bounds.Equals(m_LastBounds) &&
+            drawBounds.Equals(m_LastDrawBounds) &&
+            FontSize == m_LastFontSize &&
+            TextColor.Equals(m_LastTextColor) &&
+            ReferenceEquals(activeMaterial, m_LastMaterial) &&
+            ReferenceEquals(FontAtlas, m_LastFontAtlas))
+        {
+            return IsActive;
+        }
+
+        m_Context.Clear();
+        m_LastBounds = Bounds;
+        m_LastDrawBounds = drawBounds;
+        m_LastFontSize = FontSize;
+        m_LastTextColor = TextColor;
+        m_LastMaterial = activeMaterial;
+        m_LastFontAtlas = FontAtlas;
+        m_IsMeshDirty = false;
+
+        if (m_TextLength == 0 || FontAtlas == null) return IsActive;
         if (drawBounds.Width <= 0 || drawBounds.Height <= 0) return IsActive;
 
+        var meshData = new UnityMeshData(activeMaterial!);
         float scale = FontSize > 0 ? FontSize / FontAtlas.FontSize : 1f;
         float currentX = Bounds.X;
         float currentY = Bounds.Y;
@@ -243,6 +373,7 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
         for (int i = 0; i < m_TextLength; i++)
         {
             char ch = m_TextBuffer[i];
+            if (ch == '\r') continue;
             if (ch == '\n')
             {
                 currentX = Bounds.X;
@@ -252,8 +383,20 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
 
             if (!FontAtlas.TryGetCharacter(ch, out var fontChar)) continue;
 
+            if (ch == ' ' || ch == '\t')
+            {
+                currentX += fontChar.AdvanceX * scale;
+                continue;
+            }
+
             float charW = fontChar.Width * scale;
             float charH = fontChar.Height * scale;
+            if (charW <= 0f || charH <= 0f)
+            {
+                currentX += fontChar.AdvanceX * scale;
+                continue;
+            }
+
             float charX = currentX + fontChar.OffsetX * scale;
             float charY = currentY + fontChar.OffsetY * scale;
 
@@ -271,7 +414,7 @@ public class TextElement : BaseElement, IEventHandler<PreRenderEvent>
             if (cw > 0 && chHeight > 0)
             {
                 var clippedCharRect = new GUIRectangle(cx1, cy1, cw, chHeight);
-                
+
                 // Proportional UV clipping so letters don't squish when scrolling out of bounds
                 float u1 = fontChar.UVRect.X + (cx1 - charX) / charW * fontChar.UVRect.Width;
                 float v1 = fontChar.UVRect.Y + (cy1 - charY) / charH * fontChar.UVRect.Height;
